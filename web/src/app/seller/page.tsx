@@ -27,9 +27,11 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import {
   extractTemplateFit,
   harnessClient,
+  resolveCustomProductFromParams,
   resolveUiProduct,
   toSuggestProductPayload,
   type DecisionTrace,
+  type DiscoveryPlan,
   type GamePackage,
   type GenerationStep,
   type HarnessHealth,
@@ -68,12 +70,17 @@ export default function SellerStudioPage() {
 
 function Studio() {
   const params = useSearchParams()
+  const paramsKey = params.toString()
   const productIdParam = params.get("product")
   const [health, setHealth] = useState<HarnessHealth | null>(null)
   const [liveProducts, setLiveProducts] = useState<HarnessProduct[]>([])
+  const [discovery, setDiscovery] = useState<DiscoveryPlan | null>(null)
+  const [discovering, setDiscovering] = useState(true)
+  const [suggestedChips, setSuggestedChips] = useState<string[]>([])
   const [stage, setStage] = useState<Stage>(0)
   const [answers, setAnswers] = useState<string[]>([])
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const [initialSuggestion, setInitialSuggestion] = useState<StudioSuggestion | null>(null)
   const [suggestion, setSuggestion] = useState<StudioSuggestion | null>(null)
   const [template, setTemplate] = useState<TemplateId>("perfect-fill")
   const [cfg, setCfg] = useState<StudioCfg>({
@@ -94,9 +101,10 @@ function Studio() {
   const scroller = useRef<HTMLDivElement>(null)
 
   const product = useMemo(
-    () => resolveUiProduct(productIdParam, liveProducts),
-    [productIdParam, liveProducts]
+    () => resolveCustomProductFromParams(new URLSearchParams(paramsKey)) ?? resolveUiProduct(productIdParam, liveProducts),
+    [paramsKey, productIdParam, liveProducts]
   )
+  const productKey = `${product.productId}|${product.productName}|${product.productFeatures.join(",")}`
   const templateFits = useMemo(
     () => extractTemplateFit(suggestion?.decisionTrace ?? null, product),
     [suggestion, product]
@@ -106,6 +114,28 @@ function Studio() {
     harnessClient.health().then(setHealth).catch(() => setHealth(null))
     harnessClient.products().then(setLiveProducts).catch(() => setLiveProducts([]))
   }, [])
+
+  useEffect(() => {
+    let active = true
+    setDiscovering(true)
+    harnessClient
+      .discover(toSuggestProductPayload(product))
+      .then((plan) => {
+        if (!active) return
+        setDiscovery(plan)
+        setSuggestedChips(plan.quickPrompts)
+      })
+      .catch((err) => {
+        if (!active) return
+        setErrorMsg(err instanceof Error ? err.message : "Could not generate discovery questions.")
+      })
+      .finally(() => {
+        if (active) setDiscovering(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [productKey])
 
   useEffect(() => {
     const el = scroller.current
@@ -126,8 +156,10 @@ function Studio() {
         ...(customPrompt ? { userPrompt: customPrompt } : {}),
       })
       setSessionId(res.sessionId)
+      setInitialSuggestion(res)
       setSuggestion(res)
       if (res.gameTemplate) setTemplate(res.gameTemplate)
+      if (res.suggestedReplies?.length) setSuggestedChips(res.suggestedReplies)
       setCfg((prev) => syncCfgFromSuggestion(prev, res))
       setStage(1)
     } catch (err) {
@@ -147,12 +179,14 @@ function Studio() {
     const label = templates.find((x) => x.id === t)?.name ?? t
     setBusyLabel(`Configuring ${label} with AI...`)
     try {
+      const feature = product.productFeatures[0] ?? product.productName
       const res = await harnessClient.refine({
         sessionId,
-        message: `Use ${label} for ${product.productName}.`,
+        message: `Use ${label} (${cfg.duration}s, ${cfg.difficulty}) to highlight ${feature} on ${product.productName}.`,
         overrides: { gameTemplate: t },
       })
       setSuggestion(res)
+      if (res.suggestedReplies?.length) setSuggestedChips(res.suggestedReplies)
       setCfg((prev) => syncCfgFromSuggestion(prev, res))
       setStage(2)
     } catch (err) {
@@ -174,13 +208,16 @@ function Studio() {
     setBusyLabel("Checking guardrails & updating draft...")
     try {
       const res = await harnessClient.refine({ sessionId, message: text })
-      setSuggestion(res)
-      if (res.gameTemplate) setTemplate(res.gameTemplate)
-      setCfg((prev) => syncCfgFromSuggestion(prev, res))
       const blocked = !res.decisionTrace.policySafe || !res.decisionTrace.fitsTemplate
+      if (!blocked) {
+        setSuggestion(res)
+        if (res.gameTemplate) setTemplate(res.gameTemplate)
+        setCfg((prev) => syncCfgFromSuggestion(prev, res))
+      }
+      if (res.suggestedReplies?.length) setSuggestedChips(res.suggestedReplies)
       const aiText = blocked
-        ? res.clarifyingQuestion || "Blocked by policy guardrail: please keep it safe, single-player, and one-finger."
-        : res.editablePrompt || res.draft.rationale || "Updated your game plan."
+        ? res.assistantReply || res.clarifyingQuestion || "Blocked by policy guardrail."
+        : res.assistantReply || res.editablePrompt || res.draft.rationale || "Updated your game plan."
       setChatTurns((prev) => [...prev, { id: String(Date.now()), userText: text, aiText, blocked, trace: res.decisionTrace }])
       if (stage >= 4 && !blocked) setStage(2)
     } catch (err) {
@@ -236,10 +273,6 @@ function Studio() {
   }
 
   const activeTemplateName = templates.find((t) => t.id === (gamePackage?.gameTemplate ?? template))?.name ?? template
-  const quickChips =
-    stage < 2
-      ? ["Make it 15s and easy", "Give it a calm ocean theme", "3D battle royale with cash gambling"]
-      : ["Give it a calm ocean theme and medium difficulty", "Make it 15s", "Switch to Cap Toss", "3D battle royale with cash gambling"]
 
   return (
     <PhoneFrame className="bg-neutral-50">
@@ -295,29 +328,45 @@ function Studio() {
         </div>
 
         <AiBubble>
-          Hi! Let&apos;s turn your <b>{product.productName}</b> into a playable game. Two quick questions first.
+          {discovery?.greeting ? (
+            discovery.greeting
+          ) : (
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin text-primary" /> Reading <b>{product.productName}</b> features with AI...
+            </span>
+          )}
         </AiBubble>
 
-        <SurveyCard done={stage > 0} answers={answers} busy={!!busyLabel} onDone={(a) => runSuggest(a)} />
+        <SurveyCard
+          key={productKey}
+          questions={discovery?.questions ?? []}
+          loading={discovering}
+          done={stage > 0}
+          answers={answers}
+          busy={!!busyLabel}
+          onDone={(a) => runSuggest(a)}
+        />
 
-        {stage >= 1 && suggestion && (
+        {stage >= 1 && initialSuggestion && (
           <>
             <MeBubble>{answers.filter(Boolean).join(" · ") || "Quick suggestion"}</MeBubble>
             <AiBubble>
-              {!suggestion.decisionTrace.policySafe ? (
+              {!initialSuggestion.decisionTrace.policySafe || !initialSuggestion.decisionTrace.fitsTemplate ? (
                 <span className="flex items-start gap-1.5 text-destructive">
                   <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-                  <span>{suggestion.clarifyingQuestion || "Blocked by safety guardrail."}</span>
+                  <span>{initialSuggestion.assistantReply || initialSuggestion.clarifyingQuestion || "Blocked by safety guardrail."}</span>
                 </span>
               ) : (
                 <>
                   <span className="block">
-                    {suggestion.draft.rationale ||
-                      `Your listing highlights ${product.productFeatures[0]}. Pick a template below:`}
+                    {initialSuggestion.assistantReply ||
+                      initialSuggestion.draft.rationale ||
+                      initialSuggestion.clarifyingQuestion ||
+                      `Pick a template for ${product.productName}:`}
                   </span>
-                  {suggestion.editablePrompt && (
+                  {initialSuggestion.editablePrompt && (
                     <span className="mt-1.5 block rounded-xl bg-muted/70 px-2.5 py-1.5 text-xs text-muted-foreground">
-                      &ldquo;{suggestion.editablePrompt}&rdquo;
+                      &ldquo;{initialSuggestion.editablePrompt}&rdquo;
                     </span>
                   )}
                 </>
@@ -325,9 +374,9 @@ function Studio() {
             </AiBubble>
             <CardShell>
               <DecisionTraceCard
-                trace={suggestion.decisionTrace}
+                trace={initialSuggestion.decisionTrace}
                 health={health}
-                defaultOpen={!suggestion.decisionTrace.policySafe || suggestion.requiresManualTemplatePick}
+                defaultOpen={!initialSuggestion.decisionTrace.policySafe || initialSuggestion.requiresManualTemplatePick}
               />
             </CardShell>
             <TemplatePicker
@@ -435,21 +484,23 @@ function Studio() {
       </div>
 
       <footer className="space-y-2 border-t bg-background px-3 pt-2 pb-4">
-        <div className="no-scrollbar flex gap-2 overflow-x-auto">
-          {quickChips.map((chip) => (
-            <Button
-              key={chip}
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!!busyLabel}
-              onClick={() => handleChatSend(chip)}
-              className="shrink-0 rounded-full text-xs"
-            >
-              {chip}
-            </Button>
-          ))}
-        </div>
+        {suggestedChips.length > 0 && (
+          <div className="no-scrollbar flex gap-2 overflow-x-auto">
+            {suggestedChips.map((chip) => (
+              <Button
+                key={chip}
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!!busyLabel || discovering}
+                onClick={() => handleChatSend(chip)}
+                className="shrink-0 rounded-full text-xs"
+              >
+                {chip}
+              </Button>
+            ))}
+          </div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault()

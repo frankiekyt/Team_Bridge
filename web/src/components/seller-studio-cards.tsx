@@ -9,22 +9,9 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import type { GenerationStep, StudioDuration } from "@/lib/harness-client"
+import type { DiscoveryQuestion, GenerationStep, StudioDuration } from "@/lib/harness-client"
 import { templates, type Difficulty, type TemplateId } from "@/lib/mock-data"
 import { cn } from "@/lib/utils"
-
-export const SURVEY_QUESTIONS = [
-  {
-    id: "goal",
-    q: "What should this game do for you?",
-    options: ["Show off a feature", "Drive sales this week", "Clear remaining stock", "Launch something new"],
-  },
-  {
-    id: "audience",
-    q: "Who are you trying to reach?",
-    options: ["New shoppers", "My followers", "Bargain hunters"],
-  },
-]
 
 export type StudioCfg = {
   duration: StudioDuration
@@ -63,11 +50,15 @@ export function CardShell({ children, className }: { children: React.ReactNode; 
 }
 
 export function SurveyCard({
+  questions,
+  loading,
   done,
   answers,
   busy,
   onDone,
 }: {
+  questions: DiscoveryQuestion[]
+  loading?: boolean
   done: boolean
   answers: string[]
   busy: boolean
@@ -75,17 +66,30 @@ export function SurveyCard({
 }) {
   const [i, setI] = useState(0)
   const [picked, setPicked] = useState<string[]>([])
-  const q = SURVEY_QUESTIONS[Math.min(i, SURVEY_QUESTIONS.length - 1)]
+  if (loading && questions.length === 0) {
+    return (
+      <CardShell>
+        <Card className="gap-2 rounded-2xl py-4">
+          <CardContent className="flex items-center gap-2 px-4 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin text-primary" />
+            Generating product-specific discovery questions with AI...
+          </CardContent>
+        </Card>
+      </CardShell>
+    )
+  }
+  if (questions.length === 0) return null
+  const q = questions[Math.min(i, questions.length - 1)]
 
   if (done) {
     return (
       <CardShell>
         <Card className="gap-1 rounded-2xl py-3 opacity-80">
           <CardContent className="space-y-1 px-4 text-xs">
-            {SURVEY_QUESTIONS.map((s, k) => (
+            {questions.map((s, k) => (
               <p key={s.id} className="flex justify-between gap-2">
-                <span className="text-muted-foreground">{s.q}</span>
-                <span className="font-medium">{answers[k] || "Skipped"}</span>
+                <span className="text-muted-foreground">{s.question}</span>
+                <span className="shrink-0 font-medium">{answers[k] || "Skipped"}</span>
               </p>
             ))}
           </CardContent>
@@ -100,15 +104,15 @@ export function SurveyCard({
         <CardHeader className="px-4">
           <div className="flex items-center justify-between">
             <Badge variant="secondary" className="text-[10px]">
-              Quick survey · {i + 1} of {SURVEY_QUESTIONS.length}
+              AI discovery · {i + 1} of {questions.length}
             </Badge>
             <div className="flex gap-1">
-              {SURVEY_QUESTIONS.map((s, k) => (
+              {questions.map((s, k) => (
                 <span key={s.id} className={cn("h-1.5 w-5 rounded-full", k <= i ? "bg-primary" : "bg-muted")} />
               ))}
             </div>
           </div>
-          <CardTitle className="pt-1 text-base">{q.q}</CardTitle>
+          <CardTitle className="pt-1 text-base">{q.question}</CardTitle>
         </CardHeader>
         <CardContent className="px-4">
           <RadioGroup
@@ -118,7 +122,7 @@ export function SurveyCard({
               const next = [...picked]
               next[i] = v
               setPicked(next)
-              if (i < SURVEY_QUESTIONS.length - 1) setTimeout(() => setI(i + 1), 180)
+              if (i < questions.length - 1) setTimeout(() => setI(i + 1), 180)
               else setTimeout(() => onDone(next), 180)
             }}
             className="gap-2"
@@ -139,12 +143,12 @@ export function SurveyCard({
           </RadioGroup>
         </CardContent>
         <CardFooter className="justify-between px-4 text-xs text-muted-foreground">
-          <span>Or just type your answer below</span>
+          <span>Or just type your goal below</span>
           <button
             type="button"
             disabled={busy}
             className="font-medium text-primary"
-            onClick={() => (i < SURVEY_QUESTIONS.length - 1 ? setI(i + 1) : onDone(picked))}
+            onClick={() => (i < questions.length - 1 ? setI(i + 1) : onDone(picked))}
           >
             Skip
           </button>
@@ -197,9 +201,11 @@ export function TemplatePicker({
             <CardContent className="space-y-1 px-3 pt-2">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-bold">{t.name}</p>
-                <span className={cn("text-xs font-semibold", fit.best ? "text-primary" : "text-muted-foreground")}>
-                  {fit.fit}% fit
-                </span>
+                {fit.fit > 0 && (
+                  <span className={cn("text-xs font-semibold", fit.best ? "text-primary" : "text-muted-foreground")}>
+                    {fit.fit}% fit
+                  </span>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">{fit.why}</p>
             </CardContent>

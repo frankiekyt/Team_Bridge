@@ -28,6 +28,7 @@ export interface DecisionAnswer {
   choice?: string
   confidence?: number
   probability?: number
+  probabilities?: { value: string | boolean; probability: number }[]
 }
 
 export interface DecisionTrace {
@@ -99,11 +100,25 @@ export interface RecommendedTemplate {
   previewBadge: string
 }
 
+export interface DiscoveryQuestion {
+  id: string
+  question: string
+  options: string[]
+}
+
+export interface DiscoveryPlan {
+  greeting: string
+  questions: DiscoveryQuestion[]
+  quickPrompts: string[]
+}
+
 export interface StudioSuggestion {
   sessionId: string
   decisionTrace: DecisionTrace
   requiresManualTemplatePick: boolean
   clarifyingQuestion?: string
+  assistantReply?: string
+  suggestedReplies?: string[]
   gameTemplate: TemplateId | null
   recommendedTemplate: RecommendedTemplate | null
   editablePrompt: string
@@ -168,6 +183,13 @@ export class HarnessClient {
 
   feed() {
     return this.request<GamePackage[]>("/api/feed")
+  }
+
+  discover(body: { productId?: string; product?: HarnessProduct }) {
+    return this.request<DiscoveryPlan>("/api/seller/discover", {
+      method: "POST",
+      body: JSON.stringify(body),
+    })
   }
 
   suggest(body: {
@@ -285,24 +307,56 @@ export function toSuggestProductPayload(product: Product): { productId?: string;
   }
 }
 
+export function resolveCustomProductFromParams(params: URLSearchParams): Product | null {
+  const name = params.get("name")?.trim()
+  if (!name) return null
+  const parsedPrice = Number(params.get("price"))
+  const price = Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : 39
+  const rawFeatures = (params.get("features") ?? "")
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean)
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "custom"
+  return {
+    productId: `custom-${slug}`,
+    productName: name,
+    emoji: "✨",
+    gradient: "from-violet-200 to-fuchsia-300",
+    productFeatures: rawFeatures.length ? rawFeatures : [`${name} signature quality`, "Daily convenience"],
+    price,
+    currency: "MYR",
+    seller: "My Shop",
+    stock: 100,
+  }
+}
+
 export function extractTemplateFit(trace: DecisionTrace | null, product: Product): Record<TemplateId, { fit: number; why: string; best: boolean }> {
   const ans = trace?.answers.find((a) => a.name === "game_template")
-  const chosen = (trace?.gameTemplate ?? ans?.choice) as TemplateId | undefined
-  const confPct = Math.round(((ans?.confidence ?? 0.72) * 100))
-  const highlight = product.productFeatures[0] ?? "key feature"
-  const base: Record<TemplateId, { fit: number; why: string; best: boolean }> = {
-    "perfect-fill": { fit: 42, why: `Timing pour game for ${highlight}.`, best: false },
-    "cap-toss": { fit: 38, why: "Quick toss mechanic for wearables & styles.", best: false },
-    "case-match": { fit: 34, why: "Reflex matcher for fit & drop protection.", best: false },
+  const chosen = (trace?.gameTemplate ?? (ans?.choice && ans.choice !== "other" ? ans.choice : undefined)) as TemplateId | undefined
+  const confPct = Math.round(((ans?.confidence ?? 0) * 100))
+  const probMap = new Map<string, number>()
+  for (const entry of ans?.probabilities ?? []) {
+    if (typeof entry.value === "string" && typeof entry.probability === "number") {
+      probMap.set(entry.value, Math.round(entry.probability * 100))
+    }
   }
-  if (chosen && base[chosen]) {
+  const highlight = product.productFeatures[0] ?? "key feature"
+  const scoreFor = (id: TemplateId) => {
+    if (probMap.has(id)) return probMap.get(id)!
+    if (chosen === id && confPct > 0) return confPct
+    return 0
+  }
+  const base: Record<TemplateId, { fit: number; why: string; best: boolean }> = {
+    "perfect-fill": { fit: scoreFor("perfect-fill"), why: `Timing fill challenge for ${highlight}.`, best: false },
+    "cap-toss": { fit: scoreFor("cap-toss"), why: `Toss & land mechanic for ${highlight}.`, best: false },
+    "case-match": { fit: scoreFor("case-match"), why: `Reflex match mechanic for ${highlight}.`, best: false },
+  }
+  if (chosen && base[chosen] && !trace?.requiresManualTemplatePick) {
     base[chosen] = {
-      fit: Math.max(confPct, 50),
-      why: `Recommended by gpt-6-luna (${confPct}% confidence) for ${highlight}.`,
+      fit: Math.max(scoreFor(chosen), confPct),
+      why: `Picked by gpt-6-luna (${confPct}% conf) for ${highlight}.`,
       best: true,
     }
-  } else {
-    base["perfect-fill"].best = true
   }
   return base
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { Gamepad2, Plus, Search, Sparkles, Upload } from "lucide-react"
 
 import { BottleFill } from "@/components/game-visual"
@@ -92,10 +93,15 @@ const statusBadge: Record<GameStatus, { label: string; className: string }> = {
 }
 
 export default function ProductLibraryPage() {
+  const router = useRouter()
   const [tab, setTab] = useState("all")
   const [q, setQ] = useState("")
   const [liveFeed, setLiveFeed] = useState<GamePackage[]>([])
   const [health, setHealth] = useState<HarnessHealth | null>(null)
+  const [showCustom, setShowCustom] = useState(false)
+  const [customName, setCustomName] = useState("")
+  const [customPrice, setCustomPrice] = useState("45")
+  const [customFeatures, setCustomFeatures] = useState("")
 
   useEffect(() => {
     harnessClient.feed().then(setLiveFeed).catch(() => setLiveFeed([]))
@@ -214,9 +220,63 @@ export default function ProductLibraryPage() {
           ))}
         </ItemGroup>
 
-        <Button variant="outline" className="w-full rounded-xl border-dashed">
-          <Upload /> Upload a new product
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full rounded-xl border-dashed"
+          onClick={() => setShowCustom((v) => !v)}
+        >
+          <Upload /> {showCustom ? "Close custom product form" : "Add any custom product (live AI)"}
         </Button>
+
+        {showCustom && (
+          <form
+            className="space-y-2.5 rounded-2xl border bg-card p-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const name = customName.trim()
+              if (!name) return
+              const qs = new URLSearchParams({
+                custom: "1",
+                name,
+                price: customPrice.trim() || "39",
+                features: customFeatures.trim() || `${name} key highlight`,
+              })
+              router.push(`/seller?${qs.toString()}`)
+            }}
+          >
+            <p className="text-xs font-semibold">Test AI with any product</p>
+            <input
+              type="text"
+              required
+              placeholder="Product name (e.g. Ceremonial Matcha Whisk)"
+              value={customName}
+              onChange={(e) => setCustomName(e.target.value)}
+              className="h-9 w-full rounded-xl border bg-background px-3 text-xs outline-none focus:border-primary"
+            />
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="number"
+                min="1"
+                step="0.5"
+                placeholder="RM price"
+                value={customPrice}
+                onChange={(e) => setCustomPrice(e.target.value)}
+                className="h-9 rounded-xl border bg-background px-3 text-xs outline-none focus:border-primary"
+              />
+              <input
+                type="text"
+                placeholder="Features (comma-separated)"
+                value={customFeatures}
+                onChange={(e) => setCustomFeatures(e.target.value)}
+                className="col-span-2 h-9 rounded-xl border bg-background px-3 text-xs outline-none focus:border-primary"
+              />
+            </div>
+            <Button type="submit" size="sm" className="w-full rounded-xl">
+              <Sparkles /> Generate AI questions &amp; game
+            </Button>
+          </form>
+        )}
       </main>
 
       <footer className="px-4 pt-2 pb-4">
