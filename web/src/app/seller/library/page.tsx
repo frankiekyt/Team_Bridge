@@ -112,7 +112,7 @@ export default function ProductLibraryPage() {
       if (!live) return entry
       const tpl = templateById(live.gameTemplate)
       const rem = live.remainingQuantity ?? live.reward.quantity
-      const rewardText = live.reward.type === "voucher" ? `RM${live.reward.value} · ${rem}/${live.reward.quantity} left` : "No voucher"
+      const rewardText = live.reward.type === "voucher" ? `RM${live.reward.value} (${rem}/${live.reward.quantity})` : "No voucher"
       return {
         ...entry,
         status: "live" as GameStatus,

@@ -153,10 +153,15 @@ export function FeedScreen({
   const [active, setActive] = useState(startIndex)
   const [peek, setPeek] = useState<LiveCampaign | null>(peekOpen ? (campaigns[startIndex] ?? null) : null)
 
+  const firstId = campaigns[0]?.campaignId ?? ""
+
   useEffect(() => {
     const el = scroller.current
-    if (el && startIndex) el.scrollTo({ top: startIndex * el.clientHeight })
-  }, [startIndex])
+    if (!el) return
+    const target = Math.min(startIndex, Math.max(0, campaigns.length - 1))
+    el.scrollTo({ top: target * el.clientHeight })
+    setActive(target)
+  }, [startIndex, firstId, campaigns.length])
 
   const onScroll = () => {
     const el = scroller.current
@@ -225,7 +230,7 @@ export function FeedScreen({
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="no-scrollbar h-full snap-y snap-mandatory overflow-y-scroll"
+        className="no-scrollbar h-full snap-y snap-mandatory overflow-y-scroll [overflow-anchor:none]"
       >
         {campaigns.map((c, i) => (
           <Slide

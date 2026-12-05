@@ -82,10 +82,10 @@ export function DecisionTraceCard({
               return (
                 <div
                   key={a.name}
-                  className="flex items-center justify-between rounded-lg border bg-background/90 px-2 py-1"
+                  className="flex flex-col gap-0.5 rounded-lg border bg-background/90 px-2 py-1"
                 >
-                  <span className="truncate font-mono text-muted-foreground">{a.name}</span>
-                  <span className={cn("ml-1 shrink-0 font-mono font-semibold", ok ? "text-emerald-700" : "text-red-600")}>
+                  <span className="font-mono text-[9px] text-muted-foreground">{a.name}</span>
+                  <span className={cn("font-mono text-[10px] font-semibold", ok ? "text-emerald-700" : "text-red-600")}>
                     {answerMetric(a)}
                   </span>
                 </div>

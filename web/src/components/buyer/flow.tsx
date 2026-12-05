@@ -112,7 +112,8 @@ export function BuyerFlow({ initial }: { initial: Screen }) {
       .then((pkgs) => {
         if (!pkgs.length) return
         const live = pkgs.map(gamePackageToCampaign)
-        const merged = [...live, ...feed]
+        const liveProductIds = new Set(live.map((c) => c.product.productId))
+        const merged = [...live, ...feed.filter((c) => !liveProductIds.has(c.product.productId))]
         setCampaigns(merged)
         setActiveCampaign(merged[0])
       })
@@ -187,6 +188,7 @@ export function BuyerFlow({ initial }: { initial: Screen }) {
       {(screen === "rules" || screen === "playing") && (
         <GameScreen
           key={`${screen}-${outcome.tries}-${activeCampaign.campaignId}`}
+          campaign={activeCampaign}
           mode={screen}
           staticFrame={initial === "playing"}
           onStart={() => setScreen("playing")}
@@ -232,6 +234,7 @@ export function BuyerFlow({ initial }: { initial: Screen }) {
       )}
       {screen === "pdp" && (
         <ProductScreen
+          product={activeCampaign.product}
           voucher={claimed}
           voucherValue={effectiveValue}
           voucherCode={voucherCode}
@@ -451,6 +454,7 @@ function HomeScreen({ campaigns, onPlay }: { campaigns: LiveCampaign[]; onPlay: 
 const AUTO_START_SECONDS = 5
 
 function GameScreen({
+  campaign: current = campaign,
   mode,
   staticFrame,
   onStart,
@@ -458,6 +462,7 @@ function GameScreen({
   onShop,
   onFinish,
 }: {
+  campaign?: LiveCampaign
   mode: "rules" | "playing"
   staticFrame: boolean
   onStart: () => void
@@ -465,9 +470,12 @@ function GameScreen({
   onShop: () => void
   onFinish: (level: number) => void
 }) {
+  const activeDuration = current.gameConfig.durationSeconds || DURATION
+  const activeProduct = current.product
+  const activeReward = current.reward ?? reward
   const playing = mode === "playing"
   const [level, setLevel] = useState(staticFrame ? 62 : 0)
-  const [left, setLeft] = useState(staticFrame ? 14 : DURATION)
+  const [left, setLeft] = useState(staticFrame ? 14 : activeDuration)
   const raf = useRef(0)
   const levelRef = useRef(0)
   const done = useRef(false)
@@ -504,14 +512,14 @@ function GameScreen({
       const l = (phase < 0.5 ? phase * 2 : 2 - phase * 2) * 100
       levelRef.current = l
       setLevel(l)
-      const remaining = Math.max(0, DURATION - s)
+      const remaining = Math.max(0, activeDuration - s)
       setLeft(Math.ceil(remaining))
       if (remaining <= 0) return stop(0)
       raf.current = requestAnimationFrame(tick)
     }
     raf.current = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf.current)
-  }, [playing, staticFrame, stop])
+  }, [playing, staticFrame, stop, activeDuration])
 
   return (
     <GameStage className="h-full text-white">
@@ -545,7 +553,7 @@ function GameScreen({
           <Clock className="size-4" /> {left}s
         </Badge>
         <Progress
-          value={(left / DURATION) * 100}
+          value={(left / activeDuration) * 100}
           className="h-1.5 w-40 bg-white/30 [&>[data-slot=progress-indicator]]:bg-white"
         />
       </div>
@@ -579,17 +587,17 @@ function GameScreen({
                 <div
                   className={cn(
                     "flex size-12 items-center justify-center rounded-lg bg-gradient-to-br text-2xl",
-                    product.gradient
+                    activeProduct.gradient
                   )}
                 >
-                  {product.emoji}
+                  {activeProduct.emoji}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{product.productName}</p>
-                  <p className="text-sm font-bold text-primary">{formatPrice(product.price)}</p>
+                  <p className="truncate text-sm font-semibold">{activeProduct.productName}</p>
+                  <p className="text-sm font-bold text-primary">{formatPrice(activeProduct.price)}</p>
                 </div>
                 <Badge variant="outline" className="text-[10px]">
-                  {product.seller}
+                  {activeProduct.seller}
                 </Badge>
               </div>
               <div>
@@ -599,9 +607,9 @@ function GameScreen({
                 </p>
               </div>
               <ul className="space-y-2 text-sm">
-                <Rule icon={Clock}>{DURATION} seconds, {MAX_TRIES} tries</Rule>
+                <Rule icon={Clock}>{activeDuration} seconds, {MAX_TRIES} tries</Rule>
                 <Rule icon={Ticket}>
-                  Within 30ml wins <b>RM{reward.value} off</b> ({reward.remaining} left)
+                  Within 30ml wins <b>RM{activeReward.value} off</b> ({activeReward.remaining} left)
                 </Rule>
                 <Rule icon={ShoppingBag}>Voucher works on this product only</Rule>
               </ul>
@@ -879,11 +887,13 @@ function MissScreen({
 /* ------------------------------------------------------------------ */
 
 function ProductScreen({
+  product: activeProduct = product,
   voucher,
   voucherValue = reward.value,
   voucherCode = null,
   onBack,
 }: {
+  product?: LiveCampaign["product"]
   voucher: "none" | "main" | "consolation"
   voucherValue?: number
   voucherCode?: string | null
@@ -929,18 +939,18 @@ function ProductScreen({
           <div className="flex items-start gap-2">
             <p className="flex-1 font-semibold">
               <Badge className="mr-1.5 h-5 rounded-sm px-1 align-middle text-[10px]">Mall</Badge>
-              {product.productName} (BPA Free)
+              {activeProduct.productName}
             </p>
             <button onClick={() => setLiked((l) => !l)} aria-label="Like">
               <Heart className={cn("size-5", liked && "fill-primary text-primary")} />
             </button>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-primary">{formatPrice(product.price - off)}</span>
+            <span className="text-2xl font-bold text-primary">{formatPrice(activeProduct.price - off)}</span>
             {off > 0 && (
               <>
                 <span className="text-sm text-muted-foreground line-through">
-                  {formatPrice(product.price)}
+                  {formatPrice(activeProduct.price)}
                 </span>
                 <Badge variant="outline" className="border-primary text-primary">
                   after voucher
@@ -976,10 +986,10 @@ function ProductScreen({
         <div className="mt-2 space-y-3 bg-background px-4 py-3 text-sm">
           <Row icon={Truck} label="Free shipping" detail="Receive by 9 to 11 Dec" />
           <Separator />
-          <Row icon={Store} label={product.seller} detail="Mall seller · replies in 1 hr" />
+          <Row icon={Store} label={activeProduct.seller} detail="Mall seller · replies in 1 hr" />
           <Separator />
           <div className="flex flex-wrap gap-1.5">
-            {product.productFeatures.map((f) => (
+            {activeProduct.productFeatures.map((f) => (
               <Badge key={f} variant="secondary">
                 {f}
               </Badge>
@@ -995,7 +1005,7 @@ function ProductScreen({
         </Button>
         <Button size="lg" className="h-12 flex-col gap-0 leading-tight">
           Buy Now
-          {off > 0 && <span className="text-[10px] font-normal opacity-90">{formatPrice(product.price - off)}</span>}
+          {off > 0 && <span className="text-[10px] font-normal opacity-90">{formatPrice(activeProduct.price - off)}</span>}
         </Button>
       </div>
     </div>
