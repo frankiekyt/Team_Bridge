@@ -36,7 +36,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { feed, formatPrice, templateById, type Campaign } from "@/lib/mock-data"
+import type { LiveCampaign } from "@/lib/harness-client"
+import { feed, formatPrice, templateById } from "@/lib/mock-data"
 import { cn } from "@/lib/utils"
 
 import { StatusBar } from "./chrome"
@@ -109,7 +110,30 @@ const meta: Record<
   },
 }
 
+function metaForCampaign(c: LiveCampaign) {
+  const known = meta[c.campaignId]
+  if (known) return known
+  const tone: "sky" | "sunset" | "lilac" =
+    c.gameTemplate === "cap-toss" ? "sunset" : c.gameTemplate === "case-match" ? "lilac" : "sky"
+  return {
+    tone,
+    cue: c.cue || templateById(c.gameTemplate).mechanic,
+    playingNow: c.isLivePublished ? "Just published live" : "Playing now",
+    playedToday: `${c.plays} played`,
+    likes: "New",
+    comments: "0",
+    friends: ["AI", "TB"],
+    friendsLine: c.isLivePublished ? "Published from Seller Studio" : "Play to unlock voucher",
+    topScore: c.minScoreToWin ? `Win at ${c.minScoreToWin}+` : "Top score 100%",
+    endsIn: "Live now",
+    rating: "5.0",
+    sold: "New launch",
+    tag: c.isLivePublished ? "LIVE PUBLISHED" : "Featured",
+  }
+}
+
 export function FeedScreen({
+  campaigns = feed,
   startIndex,
   staticFrame,
   peekOpen,
@@ -117,16 +141,17 @@ export function FeedScreen({
   onShop,
   onClose,
 }: {
+  campaigns?: LiveCampaign[]
   startIndex: number
   staticFrame: boolean
   peekOpen: boolean
-  onPlay: () => void
-  onShop: () => void
+  onPlay: (campaign: LiveCampaign) => void
+  onShop: (campaign: LiveCampaign) => void
   onClose: () => void
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(startIndex)
-  const [peek, setPeek] = useState<Campaign | null>(peekOpen ? feed[startIndex] : null)
+  const [peek, setPeek] = useState<LiveCampaign | null>(peekOpen ? (campaigns[startIndex] ?? null) : null)
 
   useEffect(() => {
     const el = scroller.current
@@ -184,7 +209,7 @@ export function FeedScreen({
 
       {/* Position dots */}
       <div className="absolute top-1/2 right-1.5 z-20 flex -translate-y-1/2 flex-col gap-1.5">
-        {feed.map((c, i) => (
+        {campaigns.map((c, i) => (
           <button
             key={c.campaignId}
             onClick={() => goTo(i)}
@@ -202,21 +227,21 @@ export function FeedScreen({
         onScroll={onScroll}
         className="no-scrollbar h-full snap-y snap-mandatory overflow-y-scroll"
       >
-        {feed.map((c, i) => (
+        {campaigns.map((c, i) => (
           <Slide
             key={c.campaignId}
             campaign={c}
-            next={feed[i + 1]}
+            next={campaigns[i + 1]}
             active={i === active}
             staticFrame={staticFrame}
-            onPlay={c.gameTemplate === "perfect-fill" ? onPlay : undefined}
+            onPlay={() => onPlay(c)}
             onPeek={() => setPeek(c)}
-            onNext={() => goTo(Math.min(i + 1, feed.length - 1))}
+            onNext={() => goTo(Math.min(i + 1, campaigns.length - 1))}
           />
         ))}
       </div>
 
-      <PeekSheet campaign={peek} onClose={() => setPeek(null)} onShop={onShop} />
+      <PeekSheet campaign={peek} onClose={() => setPeek(null)} onShop={() => peek && onShop(peek)} />
     </div>
   )
 }
@@ -230,15 +255,15 @@ function Slide({
   onPeek,
   onNext,
 }: {
-  campaign: Campaign
-  next?: Campaign
+  campaign: LiveCampaign
+  next?: LiveCampaign
   active: boolean
   staticFrame: boolean
   onPlay?: () => void
   onPeek: () => void
   onNext: () => void
 }) {
-  const m = meta[campaign.campaignId]
+  const m = metaForCampaign(campaign)
   const tpl = templateById(campaign.gameTemplate)
   const { product, reward } = campaign
   const [liked, setLiked] = useState(false)
@@ -450,12 +475,12 @@ function PeekSheet({
   onClose,
   onShop,
 }: {
-  campaign: Campaign | null
+  campaign: LiveCampaign | null
   onClose: () => void
   onShop: () => void
 }) {
   const c = campaign
-  const m = c ? meta[c.campaignId] : null
+  const m = c ? metaForCampaign(c) : null
   return (
     <Sheet open={!!c} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="bottom" className="mx-auto max-w-[390px] gap-0 rounded-t-3xl p-0">

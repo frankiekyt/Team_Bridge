@@ -41,6 +41,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Progress } from "@/components/ui/progress"
 import { Separator } from "@/components/ui/separator"
+import { gamePackageToCampaign, harnessClient, type LiveCampaign } from "@/lib/harness-client"
 import { feed, formatPrice, templateById } from "@/lib/mock-data"
 import { cn } from "@/lib/utils"
 
@@ -94,12 +95,52 @@ type Outcome = { level: number; tries: number }
 
 export function BuyerFlow({ initial }: { initial: Screen }) {
   const [screen, setScreen] = useState<Screen>(initial)
+  const [campaigns, setCampaigns] = useState<LiveCampaign[]>(feed)
+  const [activeCampaign, setActiveCampaign] = useState<LiveCampaign>(feed[0])
+  const [voucherCode, setVoucherCode] = useState<string | null>(null)
+  const [liveRemaining, setLiveRemaining] = useState<number | null>(null)
   const [outcome, setOutcome] = useState<Outcome>(
     initial === "miss" ? { level: 88, tries: 1 } : { level: 74, tries: 1 }
   )
   const [claimed, setClaimed] = useState<"none" | "main" | "consolation">(
     initial === "pdp" ? "main" : "none"
   )
+
+  useEffect(() => {
+    harnessClient
+      .feed()
+      .then((pkgs) => {
+        if (!pkgs.length) return
+        const live = pkgs.map(gamePackageToCampaign)
+        const merged = [...live, ...feed]
+        setCampaigns(merged)
+        setActiveCampaign(merged[0])
+      })
+      .catch(() => undefined)
+  }, [])
+
+  const claimLiveReward = async () => {
+    setClaimed("main")
+    if (!activeCampaign.isLivePublished || !activeCampaign.packageId) return
+    const score = Math.max(activeCampaign.minScoreToWin ?? 80, accuracy(outcome.level))
+    try {
+      const res = await harnessClient.complete(activeCampaign.packageId, {
+        playerId: "demo-shopper",
+        score,
+      })
+      if (res.voucherCode) setVoucherCode(res.voucherCode)
+      setLiveRemaining(res.remainingQuantity)
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.packageId === activeCampaign.packageId && c.reward
+            ? { ...c, reward: { ...c.reward, remaining: res.remainingQuantity }, plays: c.plays + 1 }
+            : c
+        )
+      )
+    } catch {
+      // Keep local claimed state if harness is temporarily unreachable.
+    }
+  }
 
   const finish = (level: number) => {
     const tries = screen === "playing" ? outcome.tries : 1
@@ -108,22 +149,44 @@ export function BuyerFlow({ initial }: { initial: Screen }) {
     setScreen(hit ? "win" : "miss")
   }
 
+  const effectiveRemaining = liveRemaining ?? activeCampaign.reward?.remaining ?? reward.remaining
+  const effectiveValue = activeCampaign.reward?.value ?? reward.value
+  const effectiveQty = activeCampaign.reward?.quantity ?? reward.quantity
+
   return (
     <PhoneFrame>
-      {screen === "home" && <HomeScreen onPlay={() => setScreen("feed")} />}
+      {screen === "home" && (
+        <HomeScreen
+          campaigns={campaigns}
+          onPlay={(c) => {
+            if (c) setActiveCampaign(c)
+            setScreen("feed")
+          }}
+        />
+      )}
       {(screen === "feed" || screen === "feed-next" || screen === "peek") && (
         <FeedScreen
+          campaigns={campaigns}
           startIndex={screen === "feed-next" ? 1 : 0}
           staticFrame={initial === screen}
           peekOpen={initial === "peek" && screen === "peek"}
-          onPlay={() => setScreen("playing")}
-          onShop={() => setScreen("pdp")}
+          onPlay={(c) => {
+            setActiveCampaign(c)
+            setVoucherCode(null)
+            setLiveRemaining(c.reward?.remaining ?? null)
+            setClaimed("none")
+            setScreen("playing")
+          }}
+          onShop={(c) => {
+            setActiveCampaign(c)
+            setScreen("pdp")
+          }}
           onClose={() => setScreen("home")}
         />
       )}
       {(screen === "rules" || screen === "playing") && (
         <GameScreen
-          key={`${screen}-${outcome.tries}`}
+          key={`${screen}-${outcome.tries}-${activeCampaign.campaignId}`}
           mode={screen}
           staticFrame={initial === "playing"}
           onStart={() => setScreen("playing")}
@@ -136,9 +199,14 @@ export function BuyerFlow({ initial }: { initial: Screen }) {
         <WinScreen
           level={outcome.level}
           claimed={claimed === "main"}
-          onClaim={() => setClaimed("main")}
-          onShop={() => {
-            setClaimed("main")
+          voucherValue={effectiveValue}
+          voucherRemaining={effectiveRemaining}
+          voucherQuantity={effectiveQty}
+          voucherCode={voucherCode}
+          productName={activeCampaign.product.productName}
+          onClaim={claimLiveReward}
+          onShop={async () => {
+            await claimLiveReward()
             setScreen("pdp")
           }}
           onClose={() => setScreen("home")}
@@ -163,7 +231,12 @@ export function BuyerFlow({ initial }: { initial: Screen }) {
         />
       )}
       {screen === "pdp" && (
-        <ProductScreen voucher={claimed} onBack={() => setScreen("home")} />
+        <ProductScreen
+          voucher={claimed}
+          voucherValue={effectiveValue}
+          voucherCode={voucherCode}
+          onBack={() => setScreen("home")}
+        />
       )}
     </PhoneFrame>
   )
@@ -196,7 +269,7 @@ const shortcuts = [
   { label: "Shopee Games", icon: Gamepad2, active: true },
 ]
 
-function HomeScreen({ onPlay }: { onPlay: () => void }) {
+function HomeScreen({ campaigns, onPlay }: { campaigns: LiveCampaign[]; onPlay: (c?: LiveCampaign) => void }) {
   return (
     <div className="flex h-full flex-col bg-muted/40">
       <div className="bg-background">
@@ -228,7 +301,7 @@ function HomeScreen({ onPlay }: { onPlay: () => void }) {
               // Games: the one tile that should pop. Gradient, glow, live ping, reward chip.
               <button
                 key={label}
-                onClick={onPlay}
+                onClick={() => onPlay()}
                 className="relative flex flex-col items-center gap-1 rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-500 to-orange-500 px-1 pt-2.5 pb-1.5 text-[11px] font-bold text-white shadow-lg ring-2 shadow-fuchsia-500/40 ring-amber-300"
               >
                 <span className="relative flex size-11 items-center justify-center rounded-xl bg-white text-fuchsia-600 shadow-md">
@@ -260,7 +333,7 @@ function HomeScreen({ onPlay }: { onPlay: () => void }) {
         {/* Playable Commerce banner */}
         <div className="px-3">
           <button
-            onClick={onPlay}
+            onClick={() => onPlay()}
             className="relative w-full overflow-hidden rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-500 to-orange-400 p-4 text-left text-white shadow-md"
           >
             <Badge className="mb-2 bg-white/20 text-white backdrop-blur">
@@ -287,12 +360,12 @@ function HomeScreen({ onPlay }: { onPlay: () => void }) {
             </button>
           </div>
           <div className="grid grid-cols-3 gap-2 px-3">
-            {feed.map((c, i) => {
+            {campaigns.slice(0, 3).map((c) => {
               const tpl = templateById(c.gameTemplate)
               return (
                 <button
                   key={c.campaignId}
-                  onClick={i === 0 ? onPlay : undefined}
+                  onClick={() => onPlay(c)}
                   className="overflow-hidden rounded-xl border text-left"
                 >
                   <div
@@ -601,7 +674,23 @@ function Confetti() {
   )
 }
 
-function VoucherTicket({ value, label, muted = false }: { value: number; label: string; muted?: boolean }) {
+function VoucherTicket({
+  value,
+  label,
+  muted = false,
+  remaining = reward.remaining,
+  quantity = reward.quantity,
+  code = null,
+  name = product.productName,
+}: {
+  value: number
+  label: string
+  muted?: boolean
+  remaining?: number
+  quantity?: number
+  code?: string | null
+  name?: string
+}) {
   return (
     <div
       className={cn(
@@ -619,12 +708,12 @@ function VoucherTicket({ value, label, muted = false }: { value: number; label: 
       </div>
       <div className={cn("flex-1 px-4 py-4", muted ? "text-foreground" : "bg-amber-50 text-foreground")}>
         <p className="text-3xl font-black text-primary">RM{value} OFF</p>
-        <p className="text-sm font-semibold">{label}</p>
+        <p className="text-sm font-semibold">{code ? `${label} · ${code}` : label}</p>
         <p className="text-xs text-muted-foreground">
-          {product.productName} · valid {VOUCHER_DAYS} days
+          {name} · valid {VOUCHER_DAYS} days
         </p>
         <p className="text-[10px] text-muted-foreground">
-          1 per shopper · {reward.remaining} of {reward.quantity} left · sample, demo only
+          1 per shopper · {remaining} of {quantity} left · simulated
         </p>
       </div>
       <span className="absolute top-1/2 -left-2 size-4 -translate-y-1/2 rounded-full bg-black/10" />
@@ -635,6 +724,11 @@ function VoucherTicket({ value, label, muted = false }: { value: number; label: 
 function WinScreen({
   level,
   claimed,
+  voucherValue,
+  voucherRemaining,
+  voucherQuantity,
+  voucherCode,
+  productName,
   onClaim,
   onShop,
   onClose,
@@ -643,6 +737,11 @@ function WinScreen({
   onNext: () => void
   level: number
   claimed: boolean
+  voucherValue: number
+  voucherRemaining: number
+  voucherQuantity: number
+  voucherCode: string | null
+  productName: string
   onClaim: () => void
   onShop: () => void
   onClose: () => void
@@ -661,7 +760,14 @@ function WinScreen({
           Challenge completed!
         </h1>
         <div className="w-full -rotate-2">
-          <VoucherTicket value={reward.value} label="Voucher" />
+          <VoucherTicket
+            value={voucherValue}
+            label="Voucher"
+            remaining={voucherRemaining}
+            quantity={voucherQuantity}
+            code={voucherCode}
+            name={productName}
+          />
         </div>
         <Badge className="h-8 gap-1.5 rounded-full bg-white px-3 text-sm text-foreground shadow">
           <CheckCircle2 className="size-4 text-success" /> You filled {toMl(level)}ml · {accuracy(level)}% accurate
@@ -774,12 +880,16 @@ function MissScreen({
 
 function ProductScreen({
   voucher,
+  voucherValue = reward.value,
+  voucherCode = null,
   onBack,
 }: {
   voucher: "none" | "main" | "consolation"
+  voucherValue?: number
+  voucherCode?: string | null
   onBack: () => void
 }) {
-  const off = voucher === "main" ? reward.value : voucher === "consolation" ? 1 : 0
+  const off = voucher === "main" ? voucherValue : voucher === "consolation" ? 1 : 0
   const [liked, setLiked] = useState(false)
   return (
     <div className="flex h-full flex-col bg-muted/40">
@@ -850,7 +960,7 @@ function ProductScreen({
             <div className="flex items-center gap-3 rounded-xl border border-primary/40 bg-accent/60 p-3">
               <Ticket className="size-5 shrink-0 text-primary" />
               <div className="flex-1">
-                <p className="text-sm font-semibold">RM{off} OFF voucher applied</p>
+                <p className="text-sm font-semibold">RM{off} OFF voucher applied{voucherCode ? ` (${voucherCode})` : ""}</p>
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   <Clock className="size-3" />
                   {voucher === "main" ? "Won in Perfect Fill" : "Consolation"} · expires in 6d 23h

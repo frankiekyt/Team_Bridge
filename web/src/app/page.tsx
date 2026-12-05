@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { ArrowRight, ShoppingBag, Sparkles } from "lucide-react"
 
-import { Badge } from "@/components/ui/badge"
+import { HarnessStatusBadge } from "@/components/harness-status-badge"
 import {
   Card,
   CardContent,
@@ -31,7 +31,7 @@ export default function Home() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-3xl flex-col justify-center gap-8 px-6 py-16">
       <div className="space-y-3">
-        <Badge variant="secondary">UI mock · sample data</Badge>
+        <HarnessStatusBadge />
         <h1 className="text-4xl font-semibold tracking-tight">Playable Commerce</h1>
         <p className="text-lg text-muted-foreground">
           Turn every product into a playable experience.

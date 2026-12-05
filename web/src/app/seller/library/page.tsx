@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { Gamepad2, Plus, Search, Sparkles, Upload } from "lucide-react"
 
@@ -21,12 +21,13 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { harnessClient, type GamePackage, type HarnessHealth } from "@/lib/harness-client"
+import { templateById } from "@/lib/mock-data"
 import { cn } from "@/lib/utils"
 
 type GameStatus = "live" | "draft" | "none"
 
-// Sample catalogue (GET /api/products) plus mock game status per product.
-const library: {
+type LibraryEntry = {
   id: string
   name: string
   price: number
@@ -35,7 +36,9 @@ const library: {
   game?: string
   stat?: string
   thumb: React.ReactNode
-}[] = [
+}
+
+const baseLibrary: LibraryEntry[] = [
   {
     id: "bottle-001",
     name: "750ml Water Bottle",
@@ -91,26 +94,63 @@ const statusBadge: Record<GameStatus, { label: string; className: string }> = {
 export default function ProductLibraryPage() {
   const [tab, setTab] = useState("all")
   const [q, setQ] = useState("")
+  const [liveFeed, setLiveFeed] = useState<GamePackage[]>([])
+  const [health, setHealth] = useState<HarnessHealth | null>(null)
+
+  useEffect(() => {
+    harnessClient.feed().then(setLiveFeed).catch(() => setLiveFeed([]))
+    harnessClient.health().then(setHealth).catch(() => setHealth(null))
+  }, [])
+
+  const library = useMemo(() => {
+    const byProduct = new Map<string, GamePackage>()
+    for (const pkg of liveFeed) {
+      if (!byProduct.has(pkg.productId)) byProduct.set(pkg.productId, pkg)
+    }
+    return baseLibrary.map((entry) => {
+      const live = byProduct.get(entry.id)
+      if (!live) return entry
+      const tpl = templateById(live.gameTemplate)
+      const rem = live.remainingQuantity ?? live.reward.quantity
+      const rewardText = live.reward.type === "voucher" ? `RM${live.reward.value} · ${rem}/${live.reward.quantity} left` : "No voucher"
+      return {
+        ...entry,
+        status: "live" as GameStatus,
+        game: tpl.name,
+        stat: `${tpl.name} · ${rewardText}`,
+      }
+    })
+  }, [liveFeed])
+
   const rows = library.filter(
     (p) =>
       (tab === "all" || (tab === "games" ? p.status !== "none" : p.status === "none")) &&
       p.name.toLowerCase().includes(q.toLowerCase())
   )
 
+  const totalLivePlays = 907 + liveFeed.reduce((acc, pkg) => acc + (pkg.plays ?? 0), 0)
+
   return (
     <PhoneFrame>
       <StudioHeader backHref="/seller-centre" />
       <main className="no-scrollbar flex-1 space-y-4 overflow-y-auto px-4 pt-2 pb-4">
-        <div>
-          <h2 className="text-xl font-bold">Product library</h2>
-          <p className="text-sm text-muted-foreground">Pick a product to turn into a playable game.</p>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-bold">Product library</h2>
+            <p className="text-sm text-muted-foreground">Pick a product to turn into a playable game.</p>
+          </div>
+          {health && (
+            <Badge variant="secondary" className={cn("mt-1 text-[10px]", health.mode === "live" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800")}>
+              {health.mode.toUpperCase()} AI
+            </Badge>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-2">
           {[
             { k: "Products", v: library.length },
             { k: "Live games", v: library.filter((p) => p.status === "live").length },
-            { k: "Plays (7d)", v: "907" },
+            { k: "Plays (7d)", v: String(totalLivePlays) },
           ].map((s) => (
             <div key={s.k} className="rounded-xl border bg-card px-3 py-2">
               <p className="text-lg font-bold">{s.v}</p>
