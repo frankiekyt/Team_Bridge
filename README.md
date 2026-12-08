@@ -10,7 +10,7 @@ A cap, a sponge, a raincoat. Boring things get scrolled past. Shopee Play turns 
 
 [**Open Shopee Play ↗**](https://playables.18-139-127-128.sslip.io/home) (pick shopper or seller) · [**Shop ↗**](https://playables.18-139-127-128.sslip.io) · [**Seller Studio ↗**](https://playables.18-139-127-128.sslip.io/studio)
 
-> **Everything runs from [`playables/`](playables/)**, the source code for our submission.
+> **Everything runs from [`submission/`](submission/)**, the source code for our submission.
 
 ### Pitch deck
 
@@ -44,7 +44,7 @@ The seller picks a product and says an idea out loud, or taps one. About 45 seco
 
 **The Studio is a game director.** One structured call designs the game from the listing (colours, logo, variants) and the seller's idea. A second call writes the code. A headless phone then plays it and checks that it draws, takes input and finishes with a score. Failures go back for up to two repairs, and if it still fails the seller gets a tested template for that product, never a broken game.
 
-**Every game is one file on a shared kit.** [`pg.js`](playables/web/sdk/pg.js) owns the canvas, touch, the 3-2-1 countdown, the 20-second timer, the pace ramp, the bean characters, sound effects and chiptune music. Generated games only write the rules, so they stay short and always look like they belong together. The cap in the game is the cap in the listing.
+**Every game is one file on a shared kit.** [`pg.js`](submission/web/sdk/pg.js) owns the canvas, touch, the 3-2-1 countdown, the 20-second timer, the pace ramp, the bean characters, sound effects and chiptune music. Generated games only write the rules, so they stay short and always look like they belong together. The cap in the game is the cap in the listing.
 
 **One Node server, no framework.** It serves both apps, the feed, the leaderboards and the game pages, and pushes new games to phones over server-sent events. GPT-6.2 Sol (Responses API) generates the games. GPT Realtime transcribes the seller's voice and never talks back.
 
@@ -54,7 +54,7 @@ Requires **Node.js 24+**.
 
 ```sh
 gh repo clone frankiekyt/Team_Bridge
-cd Team_Bridge/playables
+cd Team_Bridge/submission
 npm install && npx playwright install chromium
 echo "OPENAI_API_KEY=sk-..." > .env
 node --env-file=.env server.js
@@ -68,7 +68,7 @@ Generating games runs a headless Chromium check, so keep `npx playwright install
 
 | Path | What's there |
 | --- | --- |
-| [`playables/`](playables/) | Source code for the submission |
+| [`submission/`](submission/) | Source code for the submission |
 | [`pitch/`](pitch/) | Pitch deck, presentation script and FAQ |
 
 ---
