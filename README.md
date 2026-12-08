@@ -4,7 +4,7 @@
 
 # Shopee Play: every product is a 20-second game
 
-**Sea × OpenAI Regional Codex Hackathon · Malaysia · Team Bridge**
+**Sea × OpenAI Regional Codex Hackathon · Malaysia · Top 5 Finalist - Team Bridge**
 
 A cap, a sponge, a raincoat. Boring things get scrolled past. Shopee Play turns each one into a tiny game in a swipe feed. **Play for 20 seconds, a mystery box opens to the real product, and a good score unlocks a voucher.** Sellers make the game by describing it in a chat, and it reaches every shopper's phone the moment they hit publish.
 
@@ -73,4 +73,4 @@ Generating games runs a headless Chromium check, so keep `npx playwright install
 
 ---
 
-Built in a day by **Frankie Kok, Guru Prasath, Xavier Loo and Syafiq Daniel**. Products, prices and vouchers are demo data; vouchers are simulated and never charge or pay anything. Every character and game is drawn in code.
+Built in a day by **Frankie Kok (@frankiekyt), Guru Prasath (@Collboration95), Xavier Loo (@jvloo) and Syafiq Daniel (@al-Raqmi)**. Products, prices and vouchers are demo data; vouchers are simulated and never charge or pay anything. Every character and game is drawn in code.
