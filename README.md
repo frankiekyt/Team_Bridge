@@ -73,4 +73,4 @@ Generating games runs a headless Chromium check, so keep `npx playwright install
 
 ---
 
-Built in a day by **Frankie Kok (@frankiekyt), Guru Prasath (@Collboration95), Xavier Loo (@jvloo) and Syafiq Daniel (@al-Raqmi)**. Products, prices and vouchers are demo data; vouchers are simulated and never charge or pay anything. Every character and game is drawn in code.
+Built in a day by **Frankie Kok (@frankiekyt), Guru Prasath (@Collaboration95), Xavier Loo (@jvloo) and Syafiq Daniel (@ar-Raqmi)**. Products, prices and vouchers are demo data; vouchers are simulated and never charge or pay anything. Every character and game is drawn in code.
